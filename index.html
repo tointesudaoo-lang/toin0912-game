@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>TOIN0912 • Cidade 3D</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:white;font-family:Inter,Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%;touch-action:none}
+#top{position:fixed;z-index:5;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.panel{background:rgba(8,15,29,.78);border:1px solid #ffffff26;backdrop-filter:blur(10px);border-radius:14px;padding:9px 11px;box-shadow:0 8px 24px #0005;pointer-events:auto}
+#brand{font-weight:800;color:#fbbf24;font-size:15px}#sub{font-size:10px;color:#cbd5e1;margin-top:3px}
+#status{font-size:10px;color:#a7f3d0;margin-top:4px}
+#outfits{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
+button{font:700 10px Inter,Arial;border:1px solid #ffffff28;border-radius:10px;padding:9px 10px;background:#1e293b;color:#f8fafc;touch-action:none}
+button.active{background:#fbbf24;color:#111827;border-color:#fff}
+#controls{position:fixed;z-index:8;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;padding:0 18px;pointer-events:none}
+#stickZone{width:150px;height:150px;display:flex;align-items:center;justify-content:center;pointer-events:auto;touch-action:none}
+#stickBase{width:138px;height:138px;border-radius:50%;border:2px solid #bae6fd88;background:#7dd3fc27;box-shadow:inset 0 0 18px #7dd3fc22,0 8px 20px #0006;position:relative}
+#stickBase:after{content:"";position:absolute;inset:10px;border:1px dashed #bae6fd55;border-radius:50%}
+#stickKnob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:#bae6fd55;border:2px solid #e0f2feaa;box-shadow:0 4px 12px #0007;pointer-events:none}
+#actions{display:flex;align-items:flex-end;gap:12px;pointer-events:auto}
+.action{border-radius:50%;width:76px;height:76px;background:#0f294bcc;border:2px solid #bae6fd99;color:white;display:flex;align-items:center;justify-content:center;flex-direction:column;box-shadow:0 8px 20px #0007;font-size:10px}
+#jump{width:88px;height:88px;background:#075985d9}
+.action.down{transform:scale(.94);background:#0ea5e9;color:white}
+#hint{position:fixed;z-index:4;bottom:172px;left:50%;transform:translateX(-50%);font-size:10px;color:#e2e8f0;background:#07111dcc;padding:7px 11px;border-radius:20px;white-space:nowrap;pointer-events:none}
+#mini{position:fixed;z-index:5;top:84px;left:10px;font-size:10px;color:#e2e8f0;background:#07111dbb;padding:6px 9px;border-radius:10px;pointer-events:none}
+@media(min-width:700px){#controls{padding:0 35px;bottom:28px}#stickZone{width:180px;height:180px}#stickBase{width:160px;height:160px}.action{width:84px;height:84px}#jump{width:96px;height:96px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<header id="top">
+ <div class="panel"><div id="brand">TOIN0912</div><div id="sub">CIDADE BRASILEIRA • MUNDO 3D</div><div id="status">Carregando personagem...</div></div>
+ <div class="panel" id="outfits">
+  <button id="original" class="active" onclick="setOutfit('original')">CLÁSSICO</button>
+  <button id="brasil" onclick="setOutfit('brasil')">BRASIL</button>
+  <button id="noturno" onclick="setOutfit('noturno')">VIP OURO</button>
+ </div>
+</header>
+<div id="mini">🪁 Explore a cidade</div>
+<div id="hint">Arraste o analógico para andar • Arraste a tela para girar a câmera</div>
+<div id="controls">
+ <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+ <div id="actions">
+  <button class="action" id="run">🏃<span>CORRER</span></button>
+  <button class="action" id="jump">⬆<span>PULAR</span></button>
+ </div>
+</div>
+<script>
+let scene,camera,renderer,clock,playerRoot,modelRoot,mixer,actions={},materials={},hat;
+let moveX=0,moveY=0,runDown=false,jumpQueued=false,vertical=0,verticalSpeed=0;
+let cameraYaw=0,cameraPitch=.22,cameraDistance=6.2,dragging=false,lastX=0,lastY=0;
+let velocity=new THREE.Vector3(),walkSpeed=3.3,runSpeed=6.1;
+const statusEl=document.getElementById('status');
+init();animate();
+
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x8ec5e8);scene.fog=new THREE.Fog(0x8ec5e8,35,105);
+ clock=new THREE.Clock();
+ camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,180);
+ renderer=new THREE.WebGLRenderer({antialias:true});
+ renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(innerWidth,innerHeight);
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+ if('outputEncoding'in renderer)renderer.outputEncoding=THREE.sRGBEncoding;
+ document.getElementById('game').appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xc9eaff,0x58634a,1.25));
+ const sun=new THREE.DirectionalLight(0xfff1d0,1.45);sun.position.set(-18,28,12);sun.castShadow=true;
+ sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-35;sun.shadow.camera.right=35;sun.shadow.camera.top=35;sun.shadow.camera.bottom=-35;scene.add(sun);
+ buildCity();buildPlayer();setupControls();addEventListener('resize',resize);
+}
+
+function mat(color,rough=.85){return new THREE.MeshStandardMaterial({color,roughness:rough});}
+function box(w,h,d,color,x,y,z,material=null){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material||mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;
+}
+function buildCity(){
+ // Ground, asphalt and sidewalks
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180),mat(0x63865a));ground.rotation.x=-Math.PI/2;ground.position.y=-.08;ground.receiveShadow=true;scene.add(ground);
+ box(13,.08,110,0x303943,0,.02,0);box(110,.08,13,0x303943,0,.02,0);
+ // Sidewalk strips
+ box(17,.12,110,0xb8b5a8,0,.07,0); // under road, covered by road
+ box(4,.14,110,0xb8b5a8,-8.5,.07,0);box(4,.14,110,0xb8b5a8,8.5,.07,0);
+ box(110,.14,4,0xb8b5a8,0,.07,-8.5);box(110,.14,4,0xb8b5a8,0,.07,8.5);
+ // Road top
+ box(12,.1,110,0x303943,0,.14,0);box(110,.1,12,0x303943,0,.14,0);
+ // Dashed road markings
+ for(let z=-48;z<=48;z+=7)box(.16,.025,3.2,0xf8e9a5,0,.205,z);
+ for(let x=-48;x<=48;x+=7)box(3.2,.025,.16,0xf8e9a5,x,.205,0);
+ // City blocks with colourful low-rise Brazilian houses/shops
+ const colors=[0xf0b77c,0xd7e2d4,0xe8a0a0,0x9fc5d7,0xe8d28e,0xb8a4d8,0xe6e6df];
+ for(let ix=-2;ix<=2;ix++)for(let iz=-2;iz<=2;iz++){
+  if(ix===0||iz===0)continue;
+  const x=ix*19+(Math.random()-.5)*2,z=iz*19+(Math.random()-.5)*2;
+  const w=7+Math.random()*3,d=7+Math.random()*3,h=4.5+Math.random()*6;
+  const color=colors[Math.floor(Math.random()*colors.length)];
+  box(w,h,d,color,x,h/2,z);
+  // roof parapet and facade trim
+  box(w+.15,.22,d+.15,0xddd6c7,x,h+.1,z);
+  // front door and windows face toward center street
+  const faceX=ix<0?x+w/2+.012:x-w/2-.012;
+  for(let yy=1.5;yy<h-1;yy+=2.1){
+   for(let zz=-d/2+1;zz<d/2;zz+=2.2){
+    const win=box(.08,1.05,1.05,0x4a7890,faceX,yy,z+zz);
+    win.material= new THREE.MeshStandardMaterial({color:0x46738a,metalness:.15,roughness:.3,emissive:0x102b38});
+   }
+  }
+  // small rooftop water tank on selected buildings
+  if((ix+iz)%2===0){box(1.25,1.1,1.25,0x34495e,x,h+.72,z);box(1.4,.12,1.4,0x94a3b8,x,h+1.3,z);}
+ }
+ // Lamp posts
+ for(let z=-42;z<=42;z+=14){
+  for(const x of [-7.8,7.8]){
+   const pole=new THREE.Mesh(new THREE.CylinderGeometry(.055,.08,3.5,8),mat(0x30343b));pole.position.set(x,1.8,z);pole.castShadow=true;scene.add(pole);
+   const arm=box(.85,.08,.08,0x30343b,x+(x<0?.35:-.35),3.45,z);
+   const lamp=new THREE.Mesh(new THREE.SphereGeometry(.18,8,8),new THREE.MeshBasicMaterial({color:0xffedaa}));lamp.position.set(x+(x<0?.7:-.7),3.38,z);scene.add(lamp);
+  }
+ }
+ // Palm trees on corners
+ for(const [x,z] of [[-12,-12],[12,-12],[-12,12],[12,12],[-31,-10],[31,10]]){
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.16,.25,3.4,7),mat(0x795331));trunk.position.set(x,1.7,z);trunk.rotation.z=.05;trunk.castShadow=true;scene.add(trunk);
+  for(let a=0;a<7;a++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.32,2.2,5),mat(0x26734b));leaf.position.set(x+Math.cos(a*Math.PI*2/7)*.8,3.45+Math.sin(a*2)*.12,z+Math.sin(a*Math.PI*2/7)*.8);leaf.rotation.z=Math.cos(a*Math.PI*2/7)*.9;leaf.rotation.x=Math.sin(a*Math.PI*2/7)*.9;scene.add(leaf);}
+ }
+ // Roadside parked cars, simple but 3D
+ for(const [x,z,c] of [[-5.4,-18,0xc83d3d],[5.4,19,0x2563eb],[-5.4,34,0xe5e7eb],[5.4,-37,0x111827]]){
+  const car=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(1.65,.58,3.1),mat(c,.45));body.position.y=.55;body.castShadow=true;car.add(body);
+  const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.3,.55,1.5),mat(0x9fc4d8,.25));cabin.position.set(0,1.05,-.15);car.add(cabin);
+  for(const wx of [-.86,.86])for(const wz of [-.95,.95]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.16,12),mat(0x111827));wheel.rotation.z=Math.PI/2;wheel.position.set(wx,.32,wz);car.add(wheel);}
+  car.position.set(x,0,z);scene.add(car);
+ }
+ // Spawn plaza marker
+ const circle=new THREE.Mesh(new THREE.RingGeometry(1.4,1.55,40),new THREE.MeshBasicMaterial({color:0xfacc15,side:THREE.DoubleSide}));circle.rotation.x=-Math.PI/2;circle.position.set(0,.22,0);scene.add(circle);
+}
+
+function buildPlayer(){
+ playerRoot=new THREE.Group();scene.add(playerRoot);
+ const loader=new THREE.GLTFLoader();
+ loader.load('./casual-man.glb',gltf=>{
+  modelRoot=gltf.scene;
+  const bounds=new THREE.Box3().setFromObject(modelRoot),size=new THREE.Vector3(),center=new THREE.Vector3();bounds.getSize(size);bounds.getCenter(center);
+  const s=1.8/(size.y||1);modelRoot.scale.setScalar(s);modelRoot.position.set(-center.x*s,-bounds.min.y*s,-center.z*s);
+  modelRoot.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m&&m.name)materials[m.name]=m;});}});
+  playerRoot.add(modelRoot);
+  mixer=new THREE.AnimationMixer(modelRoot);
+  gltf.animations.forEach(c=>actions[c.name]=mixer.clipAction(c));
+  addCap();
+  setOutfit('original');playAnim('Idle');
+  statusEl.textContent='Personagem carregado ✓';
+ },undefined,err=>{console.error(err);statusEl.textContent='Erro ao carregar casual-man.glb';});
+}
+function addCap(){
+ const head=modelRoot.getObjectByName('Head');
+ if(!head)return;
+ hat=new THREE.Group();
+ const black=new THREE.MeshStandardMaterial({color:0x080b10,roughness:.72});
+ const crown=new THREE.Mesh(new THREE.SphereGeometry(.145,16,10,0,Math.PI*2,0,Math.PI*.58),black);
+ crown.scale.set(1.18,.75,1.05);crown.position.y=.095;hat.add(crown);
+ const brim=new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,.025,20,1,false,0,Math.PI),black);
+ brim.rotation.x=Math.PI/2;brim.position.set(0,.055,.13);brim.scale.set(1,.55,1);hat.add(brim);
+ // small white swoosh-like curved mark, custom non-text logo
+ const swoosh=new THREE.Mesh(new THREE.TorusGeometry(.055,.009,5,20,Math.PI*1.15),new THREE.MeshBasicMaterial({color:0xffffff}));
+ swoosh.position.set(0,.12,.142);swoosh.rotation.set(Math.PI/2,0,-.35);swoosh.scale.set(1.4,.55,1);hat.add(swoosh);
+ head.add(hat);
+}
+function setOutfit(type){
+ ['original','brasil','noturno'].forEach(id=>document.getElementById(id).classList.toggle('active',id===type));
+ const tee=materials['Tee_Navy'],denim=materials['Denim'],shoe=materials['Sneaker_White'];
+ if(type==='original'){if(tee)tee.color.setHex(0xf1f5f9);if(denim)denim.color.setHex(0x253044);if(shoe)shoe.color.setHex(0xf8fafc);}
+ if(type==='brasil'){if(tee)tee.color.setHex(0xfacc15);if(denim)denim.color.setHex(0x1d4ed8);if(shoe)shoe.color.setHex(0xf8fafc);}
+ if(type==='noturno'){if(tee)tee.color.setHex(0x111827);if(denim)denim.color.setHex(0x09090b);if(shoe)shoe.color.setHex(0xfacc15);}
+}
+function playAnim(name){
+ if(!mixer)return;
+ Object.values(actions).forEach(a=>a.fadeOut(.15));
+ const a=actions[name];if(a){a.reset();a.fadeIn(.15);a.play();}
+}
+function setupControls(){
+ const zone=document.getElementById('stickZone'),base=document.getElementById('stickBase'),knob=document.getElementById('stickKnob');
+ let pid=null,origin={x:0,y:0},maxR=42;
+ function stickMove(e){
+  let dx=e.clientX-origin.x,dy=e.clientY-origin.y,d=Math.hypot(dx,dy);
+  if(d>maxR){dx*=maxR/d;dy*=maxR/d;d=maxR;}
+  knob.style.transform=`translate(${dx}px,${dy}px)`;
+  moveX=dx/maxR;moveY=dy/maxR;
+  if(Math.abs(moveX)<.12)moveX=0;if(Math.abs(moveY)<.12)moveY=0;
+ }
+ zone.addEventListener('pointerdown',e=>{e.preventDefault();if(pid!==null)return;pid=e.pointerId;zone.setPointerCapture(pid);const r=base.getBoundingClientRect();origin={x:r.left+r.width/2,y:r.top+r.height/2};stickMove(e);});
+ zone.addEventListener('pointermove',e=>{if(e.pointerId===pid){e.preventDefault();stickMove(e);}});
+ function end(e){if(e.pointerId!==pid)return;pid=null;moveX=moveY=0;knob.style.transform='translate(0,0)';}
+ zone.addEventListener('pointerup',end);zone.addEventListener('pointercancel',end);zone.addEventListener('lostpointercapture',end);
+ const run=document.getElementById('run'),jump=document.getElementById('jump');
+ run.addEventListener('pointerdown',e=>{e.preventDefault();runDown=true;run.classList.add('down');});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>run.addEventListener(ev,()=>{runDown=false;run.classList.remove('down');}));
+ jump.addEventListener('pointerdown',e=>{e.preventDefault();jumpQueued=true;jump.classList.add('down');});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>jump.addEventListener(ev,()=>jump.classList.remove('down')));
+ // Rotate camera by dragging anywhere outside the control areas
+ const canvas=renderer.domElement;
+ canvas.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;});
+ canvas.addEventListener('pointermove',e=>{if(!dragging)return;cameraYaw-=(e.clientX-lastX)*.006;cameraPitch=Math.max(-.05,Math.min(.65,cameraPitch+(e.clientY-lastY)*.003));lastX=e.clientX;lastY=e.clientY;});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>canvas.addEventListener(ev,()=>dragging=false));
+ // Keyboard support
+ const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')jumpQueued=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();});
+ addEventListener('keyup',e=>keys[e.code]=false);
+ setInterval(()=>{if(pid!==null)return;moveX=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);moveY=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);runDown=!!(keys.ShiftLeft||keys.ShiftRight);},25);
+}
+function update(dt){
+ if(!playerRoot)return;
+ const moving=Math.abs(moveX)+Math.abs(moveY)>.08;
+ const speed=runDown?runSpeed:walkSpeed;
+ // joystick Y negative means forward; convert relative to camera yaw
+ const forward=new THREE.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
+ const right=new THREE.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
+ const desired=right.multiplyScalar(moveX).add(forward.multiplyScalar(-moveY));
+ if(desired.lengthSq()>1)desired.normalize();
+ desired.multiplyScalar(speed);
+ const blend=1-Math.exp(-10*dt);velocity.lerp(desired,blend);
+ playerRoot.position.addScaledVector(velocity,dt);
+ // Keep player inside the small city district
+ playerRoot.position.x=THREE.MathUtils.clamp(playerRoot.position.x,-47,47);
+ playerRoot.position.z=THREE.MathUtils.clamp(playerRoot.position.z,-47,47);
+ if(velocity.length()>.18)playerRoot.rotation.y=Math.atan2(velocity.x,velocity.z);
+ if(jumpQueued&&vertical<=.001){verticalSpeed=6.2;}jumpQueued=false;
+ if(vertical>0||verticalSpeed>0){vertical+=verticalSpeed*dt;verticalSpeed-=16*dt;if(vertical<0){vertical=0;verticalSpeed=0;}}
+ playerRoot.position.y=vertical;
+ if(mixer){const clip=vertical>0?'Idle':moving?(runDown?'Run':'Walk'):'Idle';const desiredAction=actions[clip];if(desiredAction&&!desiredAction.isRunning()){Object.values(actions).forEach(a=>a.fadeOut(.12));desiredAction.reset().fadeIn(.12).play();}}
+}
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);update(dt);
+ if(playerRoot){
+  const target=playerRoot.position.clone();target.y+=1.1;
+  const offset=new THREE.Vector3(Math.sin(cameraYaw)*cameraDistance,2.1+cameraPitch*3,Math.cos(cameraYaw)*cameraDistance);
+  camera.position.copy(target).add(offset);camera.lookAt(target);
+ }
+ if(mixer)mixer.update(dt);
+ renderer.render(scene,camera);
+}
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}
+</script>
+</body>
+</html>
